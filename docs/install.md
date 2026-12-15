@@ -60,12 +60,14 @@ No UAC? Copy instead of the link (copy again when the default version changes):
 Copy-Item -Force "$dir\clang-format-$major.exe" "$dir\clang-format.exe"
 ```
 
-Add the directory to the user `PATH` (new terminals):
+Add the directory to the user `PATH` (new terminals), in front of the other user entries:
 
 ```powershell
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')
-if ($path -notlike "*$dir*") { [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User') }
+if ($path -notlike "*$dir*") { [Environment]::SetEnvironmentVariable('Path', "$dir;$path", 'User') }
 ```
+
+Windows searches the system `PATH` first and the user one after it, so a `clang-format` from a system-wide LLVM or Visual Studio wins over `clang-format` installed here, whatever the order inside the user `PATH`. `clang-format-<major>` has no such conflict, so call it in scripts. To make plain `clang-format` resolve to this build, remove the other one from the system `PATH` or put the directory into the system `PATH` (administrator rights) in front of it. `Get-Command clang-format -All` in the checks below shows which one wins.
 
 ## Checks
 
