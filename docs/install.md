@@ -36,12 +36,13 @@ sudo ln -sf clang-format-${v%%.*} /usr/local/bin/clang-format
 
 ## Windows
 
-PowerShell, Windows 10 and newer. The link needs administrator rights, so a UAC prompt appears:
+PowerShell as administrator (Windows 10 and newer). The binaries go to `C:\Program Files\clang-format`, and that directory is put at the front of the system `PATH`, so `clang-format` resolves to this build and not to an LLVM or Visual Studio installed earlier. Open a new terminal afterwards.
 
 ```powershell
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')) { throw 'Run PowerShell as administrator' }
 $v = '23.1.8'; $r = ''                    # $r = '2' for v23.1.8-2
 $major = $v.Split('.')[0]
-$dir = "$env:LOCALAPPDATA\Programs\clang-format"
+$dir = "$env:ProgramFiles\clang-format"
 $file = "clang-format-$v-windows-x86_64.exe"
 $url = "https://github.com/nio-cpp/clang-format-static/releases/download/v$v$(if ($r) { "-$r" })"
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -50,24 +51,10 @@ curl.exe -fsSLo "$dir\SHA256SUMS" "$url/SHA256SUMS"
 $hash = (Get-FileHash "$dir\$file" -Algorithm SHA256).Hash.ToLower()
 if ((Get-Content "$dir\SHA256SUMS") -notcontains "$hash  $file") { throw "SHA256 mismatch" }
 Move-Item -Force "$dir\$file" "$dir\clang-format-$major.exe"
-Remove-Item "$dir\clang-format.exe" -Force -ErrorAction SilentlyContinue
-Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile -Command New-Item -ItemType SymbolicLink -Path '$dir\clang-format.exe' -Target '$dir\clang-format-$major.exe'"
+New-Item -ItemType SymbolicLink -Force -Path "$dir\clang-format.exe" -Target "$dir\clang-format-$major.exe" | Out-Null
+$path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if (($path -split ';') -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', "$dir;$path", 'Machine') }
 ```
-
-No UAC? Copy instead of the link (copy again when the default version changes):
-
-```powershell
-Copy-Item -Force "$dir\clang-format-$major.exe" "$dir\clang-format.exe"
-```
-
-Add the directory to the user `PATH` (new terminals), in front of the other user entries:
-
-```powershell
-$path = [Environment]::GetEnvironmentVariable('Path', 'User')
-if ($path -notlike "*$dir*") { [Environment]::SetEnvironmentVariable('Path', "$dir;$path", 'User') }
-```
-
-Windows searches the system `PATH` first and the user one after it, so a `clang-format` from a system-wide LLVM or Visual Studio wins over `clang-format` installed here, whatever the order inside the user `PATH`. `clang-format-<major>` has no such conflict, so call it in scripts. To make plain `clang-format` resolve to this build, remove the other one from the system `PATH` or put the directory into the system `PATH` (administrator rights) in front of it. `Get-Command clang-format -All` in the checks below shows which one wins.
 
 ## Checks
 
