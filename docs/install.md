@@ -6,8 +6,10 @@ Set `v` to the version you pin. A rebuild of an already released version is publ
 
 ## Linux
 
+Set `r=2` for `v23.1.8-2`, and `p=linux-aarch64` on ARM.
+
 ```bash
-v=23.1.8 r= p=linux-x86_64                # r=2 for v23.1.8-2; p=linux-aarch64 on ARM
+v=23.1.8 r= p=linux-x86_64
 u=https://github.com/nio-cpp/clang-format-static/releases/download/v$v${r:+-$r}
 curl -fsSLO "$u/clang-format-$v-$p" -O "$u/SHA256SUMS"
 grep "clang-format-$v-$p\$" SHA256SUMS | sha256sum -c -
@@ -19,13 +21,15 @@ Without root, use `~/.local/bin` (create it, it must be in `PATH`) and drop `sud
 
 ## macOS
 
+Set `r=2` for `v23.1.8-2`. The quarantine attribute is cleared with `xattr`, and `/usr/local/bin` may not exist on Apple Silicon, hence `mkdir -p`.
+
 ```bash
-v=23.1.8 r= p=macos-arm64                 # r=2 for v23.1.8-2
+v=23.1.8 r= p=macos-arm64
 u=https://github.com/nio-cpp/clang-format-static/releases/download/v$v${r:+-$r}
 curl -fsSLO "$u/clang-format-$v-$p" -O "$u/SHA256SUMS"
 grep "clang-format-$v-$p\$" SHA256SUMS | shasum -a 256 -c -
-xattr -d com.apple.quarantine "clang-format-$v-$p" 2>/dev/null   # clear the quarantine attribute
-sudo mkdir -p /usr/local/bin                                      # may not exist on Apple Silicon
+xattr -d com.apple.quarantine "clang-format-$v-$p" 2>/dev/null
+sudo mkdir -p /usr/local/bin
 sudo install -m 755 "clang-format-$v-$p" /usr/local/bin/clang-format-${v%%.*}
 sudo ln -sf clang-format-${v%%.*} /usr/local/bin/clang-format
 ```
@@ -73,12 +77,16 @@ gh attestation verify "clang-format-$v-$p" --repo nio-cpp/clang-format-static
 
 Which binary is picked up from `PATH`:
 
+On Linux and macOS:
+
 ```bash
-which clang-format && clang-format --version                                  # Linux, macOS
+which clang-format && clang-format --version
 ```
 
+On Windows:
+
 ```powershell
-Get-Command clang-format -All | Format-Table Source; clang-format --version   # Windows
+Get-Command clang-format -All | Format-Table Source; clang-format --version
 ```
 
 `clangd` formats with its own built-in clang-format version, not with the binary above.
