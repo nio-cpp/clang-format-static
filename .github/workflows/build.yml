@@ -44,8 +44,8 @@ jobs:
         if: startsWith(matrix.platform, 'linux-')
         run: |
           docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
-            apk add --no-cache bash build-base cmake ninja python3 curl tar xz linux-headers musl-utils
-            bash scripts/build.sh "${{ inputs.version }}" "${{ matrix.platform }}" /w/work
+            apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
+            cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
           '
 
       # macOS и Windows: нативные раннеры, кеш компиляции через sccache.
@@ -55,8 +55,7 @@ jobs:
 
       - name: Install ninja
         if: "!startsWith(matrix.platform, 'linux-')"
-        run: python -m pip install "ninja==$NINJA_VERSION"
-        shell: bash
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
       - name: MSVC environment
         if: startsWith(matrix.platform, 'windows-')
@@ -66,14 +65,10 @@ jobs:
 
       - name: Build (macos, windows)
         if: "!startsWith(matrix.platform, 'linux-')"
-        shell: bash
         env:
           SCCACHE: "1"
           SCCACHE_GHA_ENABLED: "true"
-        run: |
-          # link.exe из Git for Windows перекрывает линкер MSVC.
-          if [ "${{ runner.os }}" = Windows ]; then rm -f /usr/bin/link.exe; fi
-          bash scripts/build.sh "${{ inputs.version }}" "${{ matrix.platform }}" "$PWD/work"
+        run: cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR="${{ github.workspace }}/work" -P cmake/build.cmake
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

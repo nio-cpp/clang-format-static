@@ -51,10 +51,10 @@ formatting in the editor and run the pinned binary, or use a `clangd` of the sam
 ## Building
 
 ```sh
-scripts/build.sh <llvm-version> <platform> <work-dir>
+cmake -DLLVM_VERSION=<version> -DPLATFORM=<platform> -DWORK_DIR=<dir> -P cmake/build.cmake
 ```
 
-Requires CMake, Ninja, a C++ toolchain, `curl` and `tar` (MSVC on Windows). The script
+Requires CMake 3.25+, Ninja and a C++ toolchain (MSVC on Windows). The script
 downloads the tarball, verifies it against [`versions.txt`](versions.txt), builds only the
 `clang-format` target, and checks that the result runs and has no unexpected dynamic
 dependencies.
