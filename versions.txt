@@ -2,4 +2,5 @@
 # from https://github.com/llvm/llvm-project/releases/tag/llvmorg-<version>.
 # One line per major version (the last patch release). When adding a version,
 # compare the hash with the one on the LLVM release page.
+22.1.8 922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
 23.1.8 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
