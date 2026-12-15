@@ -1,76 +1,56 @@
 # clang-format-static
 
-Statically linked [clang-format](https://clang.llvm.org/docs/ClangFormat.html)
-binaries built from the official LLVM release tarballs, one release per LLVM version.
+Statically linked [clang-format](https://clang.llvm.org/docs/ClangFormat.html) built from the official LLVM sources, one release per major version. Use it to format code with exactly the same version on every developer machine and in CI, instead of whatever the system happens to provide.
 
-The goal is a pinned formatter: every developer and every CI job runs exactly the same
-`clang-format` version, regardless of the OS or the distribution's package.
-Different versions format code slightly differently, so "whatever is installed" makes
-format checks flaky.
+Not affiliated with the LLVM Project.
 
-This project is not affiliated with the LLVM Project.
+| Platform | Release asset |
+|----------|---------------|
+| Linux x86_64 | `clang-format-<version>-linux-x86_64` |
+| Linux aarch64 | `clang-format-<version>-linux-aarch64` |
+| macOS arm64 | `clang-format-<version>-macos-arm64` |
+| Windows x86_64 | `clang-format-<version>-windows-x86_64.exe` |
 
-## Platforms
+## Install
 
-| Platform         | Asset suffix       | Notes                                    |
-|------------------|--------------------|------------------------------------------|
-| Linux x86_64     | `linux-x86_64`     | fully static (musl), runs on any distro  |
-| Linux aarch64    | `linux-aarch64`    | fully static (musl)                      |
-| macOS arm64      | `macos-arm64`      | ad-hoc signed, only system libraries     |
-| Windows x86_64   | `windows-x86_64`   | static CRT, `.exe`                       |
+Linux:
 
-## Usage
-
-Pin the version and the checksum, and download the asset directly:
-
-```sh
-version=21.1.8
-platform=linux-x86_64
-curl -fsSLO "https://github.com/nio-cpp/clang-format-static/releases/download/v$version/clang-format-$version-$platform"
-curl -fsSL "https://github.com/nio-cpp/clang-format-static/releases/download/v$version/SHA256SUMS" \
-  | grep "clang-format-$version-$platform\$" | sha256sum -c -
-chmod +x "clang-format-$version-$platform"
+```bash
+version=21.1.8 platform=linux-x86_64     # or linux-aarch64
+url=https://github.com/nio-cpp/clang-format-static/releases/download/v$version
+curl -fsSLO "$url/clang-format-$version-$platform" -O "$url/SHA256SUMS"
+grep "clang-format-$version-$platform\$" SHA256SUMS | sha256sum -c -
+mkdir -p ~/.local/bin
+install -m 755 "clang-format-$version-$platform" ~/.local/bin/clang-format-${version%%.*}
 ```
 
-Provenance of every asset can be checked with GitHub attestations:
+macOS:
 
-```sh
-gh attestation verify "clang-format-$version-$platform" --repo nio-cpp/clang-format-static
+```bash
+version=21.1.8 platform=macos-arm64
+url=https://github.com/nio-cpp/clang-format-static/releases/download/v$version
+curl -fsSLO "$url/clang-format-$version-$platform" -O "$url/SHA256SUMS"
+grep "clang-format-$version-$platform\$" SHA256SUMS | shasum -a 256 -c -
+xattr -d com.apple.quarantine "clang-format-$version-$platform" 2>/dev/null   # clear the quarantine attribute
+mkdir -p ~/.local/bin
+install -m 755 "clang-format-$version-$platform" ~/.local/bin/clang-format-${version%%.*}
 ```
 
-On macOS use `shasum -a 256 -c` instead of `sha256sum -c`. A file downloaded with a browser
-gets a quarantine attribute; remove it with `xattr -d com.apple.quarantine <file>`
-(`curl` and `gh` do not set it).
+Windows (PowerShell):
 
-### Editors and clangd
-
-`clangd` formats code with the `clang-format` library built into it, not with an external
-binary, so on-save formatting can differ from the pinned version. Either disable
-formatting in the editor and run the pinned binary, or use a `clangd` of the same version.
-
-## Building
-
-```sh
-cmake -DLLVM_VERSION=<version> -DPLATFORM=<platform> -DWORK_DIR=<dir> -P cmake/build.cmake
+```powershell
+$v = '21.1.8'
+$dir = "$env:LOCALAPPDATA\Programs\clang-format"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Invoke-WebRequest "https://github.com/nio-cpp/clang-format-static/releases/download/v$v/clang-format-$v-windows-x86_64.exe" -OutFile "$dir\clang-format-$($v.Split('.')[0]).exe"
 ```
 
-Requires CMake 3.25+, Ninja and a C++ toolchain (MSVC on Windows). The script
-downloads the tarball, verifies it against [`versions.txt`](versions.txt), builds only the
-`clang-format` target, and checks that the result runs and has no unexpected dynamic
-dependencies.
+Commands for every platform and checksum verification: [docs/install.md](docs/install.md).
 
-Pull requests need the `full-build` label: it runs the full build and the required `gate` check passes
-only when the build of the latest commit succeeded. The `release` workflow (manual dispatch) builds all
-platforms and, with `publish`
-enabled, creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
+## Documentation
 
-## Adding a version
+- [docs/install.md](docs/install.md): manual installation on every platform and verification of the download.
+- [docs/platforms.md](docs/platforms.md): supported systems and what is linked statically.
+- [docs/maintaining.md](docs/maintaining.md): building, adding a version, pull requests and releases.
 
-1. Add `<version> <sha256 of llvm-project-<version>.src.tar.xz>` to `versions.txt`.
-   Take the hash from the downloaded official tarball and compare it with the LLVM release page.
-2. Run the `build` workflow with that version and `publish` enabled.
-
-## License
-
-The LLVM Project is distributed under the Apache License 2.0 with LLVM Exceptions.
-The binaries here are built from its unmodified sources.
+LLVM is distributed under the Apache License 2.0 with LLVM Exceptions. The binaries are built from its unmodified sources.

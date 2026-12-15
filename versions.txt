@@ -1,7 +1,5 @@
-# Версия LLVM и SHA256 тарболла llvm-project-<версия>.src.tar.xz
-# с https://github.com/llvm/llvm-project/releases/tag/llvmorg-<версия>.
-# Добавляя версию, сверяйте хэш с опубликованным у LLVM (файл .sig / sha256 в релизе).
-20.1.8 6898f963c8e938981e6c4a302e83ec5beb4630147c7311183cf61069af16333d
-21.1.8 4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142
-22.1.8 922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
+# LLVM version and SHA256 of llvm-project-<version>.src.tar.xz
+# from https://github.com/llvm/llvm-project/releases/tag/llvmorg-<version>.
+# One line per major version (the last patch release). When adding a version,
+# compare the hash with the one on the LLVM release page.
 23.1.8 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
