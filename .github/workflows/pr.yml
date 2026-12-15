@@ -1,0 +1,47 @@
+name: pr
+
+# The full build runs on a pull request only when it has the "full-build" label.
+# The required check "gate" passes only if the build of the latest commit succeeded,
+# so a pull request without the label (or with a failed build) cannot be merged.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled]
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    # Builds the newest version from versions.txt.
+    if: contains(github.event.pull_request.labels.*.name, 'full-build')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: pick
+        run: echo "version=$(grep -v '^#' versions.txt | awk 'NF { v = $1 } END { print v }')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: select
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.select.outputs.version }}
+
+  gate:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require a successful full build
+        run: |
+          result="${{ needs.build.result }}"
+          if [ "$result" != success ]; then
+            echo "Full build result: $result. Add the 'full-build' label and wait for the build to pass." >&2
+            exit 1
+          fi

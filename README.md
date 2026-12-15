@@ -59,7 +59,9 @@ downloads the tarball, verifies it against [`versions.txt`](versions.txt), build
 `clang-format` target, and checks that the result runs and has no unexpected dynamic
 dependencies.
 
-CI is the `build` workflow (manual dispatch): it builds all platforms and, with `publish`
+Pull requests need the `full-build` label: it runs the full build and the required `gate` check passes
+only when the build of the latest commit succeeded. The `release` workflow (manual dispatch) builds all
+platforms and, with `publish`
 enabled, creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
 
 ## Adding a version
