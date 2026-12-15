@@ -128,6 +128,11 @@ if(PLATFORM MATCHES "^linux-")
   execute_process(COMMAND strip "${out}" COMMAND_ERROR_IS_FATAL ANY)
 elseif(PLATFORM MATCHES "^macos-")
   execute_process(COMMAND strip -x "${out}" COMMAND_ERROR_IS_FATAL ANY)
+  # The arm64 linker signs its output, the x86_64 one leaves the binary unsigned.
+  execute_process(COMMAND codesign -v "${out}" RESULT_VARIABLE signed OUTPUT_QUIET ERROR_QUIET)
+  if(NOT signed EQUAL 0)
+    execute_process(COMMAND codesign --force -s - "${out}" COMMAND_ERROR_IS_FATAL ANY)
+  endif()
 endif()
 
 # Smoke checks.
