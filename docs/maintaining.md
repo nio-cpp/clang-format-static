@@ -1,0 +1,49 @@
+# Maintaining
+
+## Building locally
+
+```bash
+cmake -DLLVM_VERSION=21.1.8 -DPLATFORM=linux-x86_64 -DWORK_DIR=work -P cmake/build.cmake
+```
+
+Requires CMake 3.25+, Ninja and a C++ compiler (MSVC on Windows). The script downloads the LLVM tarball, checks its SHA256 against [versions.txt](../versions.txt), builds only the `clang-format` target, verifies the result and puts it into `work/dist/` together with a `.sha256` file. A static Linux build needs static `libc` and `libstdc++` (on Fedora the packages `glibc-static` and `libstdc++-static`); CI builds in an Alpine (musl) container.
+
+Environment variables: `JOBS` is the number of parallel jobs, `SCCACHE` launches compilers through sccache.
+
+## Adding a version
+
+1. Take the last patch release of the needed major version from the [LLVM releases](https://github.com/llvm/llvm-project/releases).
+2. Add the line `<version> <sha256 of llvm-project-<version>.src.tar.xz>` to `versions.txt`. Compute the hash of the downloaded file and compare it with the release page.
+3. Open a pull request with the `full-build` label: the versions you added or changed are built on all platforms (see below).
+4. After the merge run the `release` workflow with this version and `publish`.
+
+Only the major version is pinned: patch releases of LLVM hardly change formatting, so versions are not bumped for every patch.
+
+## Pull requests
+
+The full build on all four platforms runs only for pull requests with a label:
+
+- `full-build`: versions added or changed in `versions.txt` (the newest one if the file is not touched);
+- `all-versions`: every version from `versions.txt`. Use it when the build script or CI changes.
+
+The `gate` status of the latest commit is:
+
+- `pending`: no label yet, or the build is running;
+- `success`: the build passed on every platform;
+- `failure`: the build failed.
+
+A pull request can be merged only when `gate` is `success`. A new commit restarts the build; removing the label after a success does not change the status. A build takes about half an hour.
+
+## Release
+
+The `release` workflow (manual run) builds the given version on all platforms; with `publish` it also creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
+
+Releases are immutable: published files and tags are never replaced or deleted, because consumers pin the SHA256 of the binary. If a build has to be redone (for example after a fix in the build script), run the workflow again with the `revision` input (`2`, `3`, ...): it publishes `v<version>-<revision>` with a new hash, and consumers move to it with an ordinary change of their pin. The workflow fails if the tag already exists.
+
+## What is pinned in CI
+
+- the Linux build image (`alpine`), by digest;
+- third-party actions, by commit SHA;
+- runner labels (`ubuntu-24.04`, `macos-15`, `windows-2025`) and the ninja version.
+
+Update these deliberately and check with a build: a newer compiler in the image can break the build of older LLVM versions.

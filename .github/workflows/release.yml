@@ -1,0 +1,78 @@
+name: release
+
+# Manual run: builds the given version for all platforms.
+# With publish=true it also creates the release with binaries, SHA256SUMS and attestations.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: LLVM version listed in versions.txt, e.g. 21.1.8
+        required: true
+        type: string
+      publish:
+        description: Create the release
+        required: false
+        default: false
+        type: boolean
+      revision:
+        description: Build revision for a rebuild of an already released version (tag v<version>-<revision>)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: v${{ inputs.version }}${{ inputs.revision && format('-{0}', inputs.revision) || '' }}
+
+jobs:
+  check:
+    # Releases are immutable: an existing tag is never replaced, use "revision" instead.
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail if the tag exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists. Releases are not replaced: set the revision input to publish a rebuild." >&2
+            exit 1
+          fi
+
+  build:
+    needs: check
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.result == 'skipped') }}
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ inputs.version }}
+
+  release:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/clang-format-*
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          cat clang-format-*.sha256 > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "clang-format ${{ inputs.version }}${{ inputs.revision && format(' (build {0})', inputs.revision) || '' }}" \
+            --notes "Static clang-format builds from llvm-project ${{ inputs.version }}. Checksums are in SHA256SUMS." \
+            clang-format-* SHA256SUMS

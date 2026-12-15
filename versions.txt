@@ -1,0 +1,5 @@
+# LLVM version and SHA256 of llvm-project-<version>.src.tar.xz
+# from https://github.com/llvm/llvm-project/releases/tag/llvmorg-<version>.
+# One line per major version (the last patch release). When adding a version,
+# compare the hash with the one on the LLVM release page.
+23.1.8 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433

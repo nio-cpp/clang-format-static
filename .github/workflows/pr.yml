@@ -1,0 +1,106 @@
+name: pr
+
+# The full build runs on a pull request only when it has a label:
+#   full-build    builds the versions added or changed in versions.txt
+#                 (the newest version if versions.txt is not touched)
+#   all-versions  builds every version from versions.txt
+# The required status "gate" is set by this workflow:
+#   pending  - no label yet, or the build is running
+#   success  - the build of the latest commit passed on every platform
+#   failure  - the build failed
+# A pull request cannot be merged until "gate" is success.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled]
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-build') || contains(github.event.pull_request.labels.*.name, 'all-versions') }}
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Set pending status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$HAS_LABEL" = true ]; then
+            description="Full build is running"
+          else
+            description="Add the full-build label to run the build"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=pending -f context=gate -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  select:
+    if: contains(github.event.pull_request.labels.*.name, 'full-build') || contains(github.event.pull_request.labels.*.name, 'all-versions')
+    runs-on: ubuntu-24.04
+    outputs:
+      versions: ${{ steps.pick.outputs.versions }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          ALL: ${{ contains(github.event.pull_request.labels.*.name, 'all-versions') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all=$(grep -v '^#' versions.txt | awk 'NF { print $1 }')
+          if [ "$ALL" = true ]; then
+            picked="$all"
+          else
+            # Versions added or changed by this pull request.
+            picked=$(git diff "$BASE" HEAD -U0 -- versions.txt | grep '^+[^+]' | grep -v '^+#' | awk '{ print substr($1, 2) }' || true)
+            [ -n "$picked" ] || picked=$(echo "$all" | tail -n 1)
+          fi
+          json=$(echo "$picked" | python3 -c 'import sys, json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+          echo "Versions to build: $json"
+          echo "versions=$json" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.select.outputs.versions) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ matrix.version }}
+
+  report:
+    # Skipped builds (no label) leave the pending status from "start" untouched.
+    needs: [start, select, build]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Set final status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.build.result }}
+          VERSIONS: ${{ needs.select.outputs.versions }}
+        run: |
+          versions=$(echo "$VERSIONS" | tr -d '[]"' | sed 's/,/, /g')
+          if [ "$RESULT" = success ]; then
+            state=success; description="Build $versions passed on all platforms"
+          else
+            state=failure; description="Build $versions: $RESULT"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" -f context=gate -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
