@@ -36,11 +36,12 @@ sudo ln -sf clang-format-${v%%.*} /usr/local/bin/clang-format
 
 ## Windows
 
-PowerShell as administrator (Windows 10 and newer). The binaries go to `C:\Program Files\clang-format`, and that directory is put at the front of the system `PATH`, so `clang-format` resolves to this build and not to an LLVM or Visual Studio installed earlier. Open a new terminal afterwards.
+PowerShell, Windows 10 and newer. The block asks for administrator rights itself (a UAC prompt, the installation continues in a new window). The binaries go to `C:\Program Files\clang-format`, and that directory is put at the front of the system `PATH`, so `clang-format` resolves to this build and not to an LLVM or Visual Studio installed earlier. Open a new terminal afterwards.
 
 ```powershell
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')) { throw 'Run PowerShell as administrator' }
 $v = '23.1.8'; $r = ''                    # $r = '2' for v23.1.8-2
+$script = "`$v = '$v'; `$r = '$r'`n" + @'
+$ErrorActionPreference = 'Stop'
 $major = $v.Split('.')[0]
 $dir = "$env:ProgramFiles\clang-format"
 $file = "clang-format-$v-windows-x86_64.exe"
@@ -54,7 +55,18 @@ Move-Item -Force "$dir\$file" "$dir\clang-format-$major.exe"
 New-Item -ItemType SymbolicLink -Force -Path "$dir\clang-format.exe" -Target "$dir\clang-format-$major.exe" | Out-Null
 $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 if (($path -split ';') -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', "$dir;$path", 'Machine') }
+"Installed clang-format-$major in $dir"
+'@
+$admin = [Security.Principal.WindowsBuiltInRole]::Administrator
+if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole($admin)) {
+  Invoke-Expression $script
+} else {
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+  Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile', '-NoExit', '-EncodedCommand', $encoded
+}
 ```
+
+The new window stays open to show the result or an error; close it when done.
 
 ## Checks
 
