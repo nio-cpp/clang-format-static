@@ -32,7 +32,7 @@ The `gate` status of the latest commit is:
 - `success`: the build passed on every platform;
 - `failure`: the build failed.
 
-A pull request can be merged only when `gate` is `success`. A new commit restarts the build; removing the label after a success does not change the status. A build takes about half an hour.
+A pull request that changes only documentation (`docs/**` and `*.md`) gets `success` at once, without a label and without a build. A pull request can be merged only when `gate` is `success`. A new commit restarts the build; removing the label after a success does not change the status. A build takes about half an hour.
 
 ## Release
 

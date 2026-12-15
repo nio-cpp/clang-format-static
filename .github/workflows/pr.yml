@@ -9,6 +9,8 @@ name: pr
 #   success  - the build of the latest commit passed on every platform
 #   failure  - the build failed
 # A pull request cannot be merged until "gate" is success.
+# A pull request that changes only documentation (docs/** and *.md) gets "success" at once,
+# without a label and without a build.
 on:
   pull_request:
     branches: [main]
@@ -29,12 +31,27 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       statuses: write
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.status.outputs.docs_only }}
     steps:
-      - name: Set pending status
+      - name: Set initial status
+        id: status
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          # Old names of renamed files count as well: moving a file out of docs/ is not a docs change.
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -n "$files" ] && ! echo "$files" | grep -v -E '(^docs/|\.md$)' | grep -q .; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+              -f state=success -f context=gate -f description="Documentation only, build skipped" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            exit 0
+          fi
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
           if [ "$HAS_LABEL" = true ]; then
             description="Full build is running"
           else
@@ -45,7 +62,8 @@ jobs:
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   select:
-    if: contains(github.event.pull_request.labels.*.name, 'full-build') || contains(github.event.pull_request.labels.*.name, 'all-versions')
+    needs: start
+    if: needs.start.outputs.docs_only != 'true' && (contains(github.event.pull_request.labels.*.name, 'full-build') || contains(github.event.pull_request.labels.*.name, 'all-versions'))
     runs-on: ubuntu-24.04
     outputs:
       versions: ${{ steps.pick.outputs.versions }}
