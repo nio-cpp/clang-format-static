@@ -21,7 +21,7 @@ Only the major version is pinned: patch releases of LLVM hardly change formattin
 
 ## Pull requests
 
-The full build on all four platforms runs only for pull requests with a label:
+The full build on all five platforms runs only for pull requests with a label:
 
 - `full-build`: versions added or changed in `versions.txt` (the newest one if the file is not touched);
 - `all-versions`: every version from `versions.txt`. Use it when the build script or CI changes.
@@ -44,6 +44,6 @@ Releases are immutable: published files and tags are never replaced or deleted, 
 
 - the Linux build image (`alpine`), by digest;
 - third-party actions, by commit SHA;
-- runner labels (`ubuntu-24.04`, `macos-15`, `windows-2025`) and the ninja version.
+- runner labels (`ubuntu-24.04`, `macos-15`, `macos-15-intel`, `windows-2025`) and the ninja version.
 
 Update these deliberately and check with a build: a newer compiler in the image can break the build of older LLVM versions.

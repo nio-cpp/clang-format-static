@@ -2,7 +2,7 @@
 #
 #   cmake -DLLVM_VERSION=<version> -DPLATFORM=<platform> -DWORK_DIR=<dir> -P cmake/build.cmake
 #
-# Platforms: linux-x86_64, linux-aarch64, macos-arm64, windows-x86_64.
+# Platforms: linux-x86_64, linux-aarch64, macos-arm64, macos-x86_64, windows-x86_64.
 # Result: <WORK_DIR>/dist/clang-format-<version>-<platform>[.exe] and a .sha256 file next to it.
 #
 # Environment:
@@ -86,6 +86,8 @@ if(PLATFORM MATCHES "^linux-")
   list(APPEND flags -DCMAKE_EXE_LINKER_FLAGS=-static)
 elseif(PLATFORM STREQUAL "macos-arm64")
   list(APPEND flags -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
+elseif(PLATFORM STREQUAL "macos-x86_64")
+  list(APPEND flags -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15)
 elseif(PLATFORM STREQUAL "windows-x86_64")
   set(exe ".exe")
   list(APPEND flags
