@@ -1,0 +1,111 @@
+name: build
+
+# Ручной запуск: собирает clang-format указанной версии под все платформы.
+# С publish=true дополнительно создаёт релиз с бинарниками, SHA256 и attestation.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Версия LLVM из versions.txt, например 21.1.8
+        required: true
+        type: string
+      publish:
+        description: Создать релиз
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  # Образ Linux-сборки закреплён по digest (alpine 3.22, индекс для x86_64 и aarch64).
+  ALPINE_IMAGE: alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  NINJA_VERSION: 1.11.1.4
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64,  runner: ubuntu-24.04 }
+          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { platform: macos-arm64,   runner: macos-15 }
+          - { platform: windows-x86_64, runner: windows-2025 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Linux: сборка в контейнере с закреплённым образом, статическая (musl).
+      - name: Build (linux)
+        if: startsWith(matrix.platform, 'linux-')
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
+            apk add --no-cache bash build-base cmake ninja python3 curl tar xz linux-headers musl-utils
+            bash scripts/build.sh "${{ inputs.version }}" "${{ matrix.platform }}" /w/work
+          '
+
+      # macOS и Windows: нативные раннеры, кеш компиляции через sccache.
+      - name: Install sccache
+        if: "!startsWith(matrix.platform, 'linux-')"
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+
+      - name: Install ninja
+        if: "!startsWith(matrix.platform, 'linux-')"
+        run: python -m pip install "ninja==$NINJA_VERSION"
+        shell: bash
+
+      - name: MSVC environment
+        if: startsWith(matrix.platform, 'windows-')
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Build (macos, windows)
+        if: "!startsWith(matrix.platform, 'linux-')"
+        shell: bash
+        env:
+          SCCACHE: "1"
+          SCCACHE_GHA_ENABLED: "true"
+        run: |
+          # link.exe из Git for Windows перекрывает линкер MSVC.
+          if [ "${{ runner.os }}" = Windows ]; then rm -f /usr/bin/link.exe; fi
+          bash scripts/build.sh "${{ inputs.version }}" "${{ matrix.platform }}" "$PWD/work"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clang-format-${{ inputs.version }}-${{ matrix.platform }}
+          path: work/dist/*
+          if-no-files-found: error
+
+  release:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/clang-format-*
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          cat clang-format-*.sha256 > SHA256SUMS
+          gh release create "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --title "clang-format ${{ inputs.version }}" \
+            --notes "Статические сборки clang-format из llvm-project ${{ inputs.version }}. Контрольные суммы — SHA256SUMS." \
+            clang-format-* SHA256SUMS
