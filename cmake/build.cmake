@@ -79,6 +79,9 @@ set(flags
   -DLLVM_ENABLE_LIBEDIT=OFF
   -DLLVM_ENABLE_PLUGINS=OFF
   -DLLVM_PARALLEL_LINK_JOBS=1
+  # Without this LLVM embeds the git revision of the repository around the sources, i.e. of this one:
+  # the binary would depend on the commit it was built from.
+  -DLLVM_APPEND_VC_REV=OFF
   -DBUILD_SHARED_LIBS=OFF)
 
 set(exe "")
@@ -94,7 +97,9 @@ elseif(PLATFORM STREQUAL "windows-x86_64")
     -DCMAKE_C_COMPILER=cl
     -DCMAKE_CXX_COMPILER=cl
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-    -DLLVM_USE_CRT_RELEASE=MT)
+    -DLLVM_USE_CRT_RELEASE=MT
+    # /Brepro: the PE timestamp and the debug GUID come from the content, not from the clock
+    -DCMAKE_EXE_LINKER_FLAGS=/Brepro)
 else()
   message(FATAL_ERROR "unknown platform: ${PLATFORM}")
 endif()
@@ -126,7 +131,11 @@ elseif(PLATFORM MATCHES "^macos-")
 endif()
 
 # Smoke checks.
-execute_process(COMMAND "${out}" --version COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${out}" --version OUTPUT_VARIABLE version_output COMMAND_ERROR_IS_FATAL ANY)
+message(STATUS "${version_output}")
+if(version_output MATCHES "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]")
+  message(FATAL_ERROR "the version string contains a revision, the build is not reproducible: ${version_output}")
+endif()
 
 file(WRITE "${work}/format-input.cpp" "int  main( ){return  0;}\n")
 execute_process(COMMAND "${out}" --style=LLVM
