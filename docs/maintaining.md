@@ -36,7 +36,7 @@ A pull request that changes only documentation (`docs/**` and `*.md`) gets `succ
 
 ## Release
 
-The `release` workflow (manual run) builds the given version on all platforms; with `publish` it also creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
+The `release` workflow (manual run) builds the given version on all platforms (the `macos-universal` binary is the two macOS ones joined with `lipo`); with `publish` it also creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
 
 Releases are immutable: published files and tags are never replaced or deleted, because consumers pin the SHA256 of the binary. If a build has to be redone (for example after a fix in the build script), run the workflow again with the `revision` input (`2`, `3`, ...): it publishes `v<version>-<revision>` with a new hash, and consumers move to it with an ordinary change of their pin. The workflow fails if the tag already exists.
 

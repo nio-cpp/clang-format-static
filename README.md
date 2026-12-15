@@ -10,6 +10,7 @@ Not affiliated with the LLVM Project.
 | Linux aarch64 | `clang-format-<version>-linux-aarch64` |
 | macOS arm64 | `clang-format-<version>-macos-arm64` |
 | macOS x86_64 | `clang-format-<version>-macos-x86_64` |
+| macOS universal (arm64 + x86_64) | `clang-format-<version>-macos-universal` |
 | Windows x86_64 | `clang-format-<version>-windows-x86_64.exe` |
 
 Releases are immutable. Installation commands for every platform (installs `clang-format-<major>` and a `clang-format` link to it): [docs/install.md](docs/install.md). Supported systems: [docs/platforms.md](docs/platforms.md). Building and releasing: [docs/maintaining.md](docs/maintaining.md).

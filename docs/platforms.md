@@ -6,6 +6,7 @@
 | Linux aarch64 | same | everything (musl) |
 | macOS arm64 | macOS 11 | everything except libc++ and libSystem, which come from the system |
 | macOS x86_64 | macOS 10.15 | same |
+| macOS universal | macOS 11 on arm64, 10.15 on Intel | the two binaries above joined with `lipo` |
 | Windows x86_64 | Windows 10 | static CRT (`/MT`), no Visual C++ Redistributable needed |
 
 Windows 7 and 8 are not supported: LLVM dropped Windows 7 in version 16, and the standard library of current MSVC requires a newer system. Windows ARM is not built.
