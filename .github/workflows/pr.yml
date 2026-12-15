@@ -1,8 +1,11 @@
 name: pr
 
 # The full build runs on a pull request only when it has the "full-build" label.
-# The required check "gate" passes only if the build of the latest commit succeeded,
-# so a pull request without the label (or with a failed build) cannot be merged.
+# The required status "gate" is set by this workflow:
+#   pending  - no label yet, or the build is running
+#   success  - the build of the latest commit passed on every platform
+#   failure  - the build failed
+# A pull request cannot be merged until "gate" is success.
 on:
   pull_request:
     branches: [main]
@@ -15,7 +18,29 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-build') }}
+
 jobs:
+  start:
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Set pending status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$HAS_LABEL" = true ]; then
+            description="Full build is running"
+          else
+            description="Add the full-build label to run the build"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=pending -f context=gate -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   select:
     # Builds the newest version from versions.txt.
     if: contains(github.event.pull_request.labels.*.name, 'full-build')
@@ -33,15 +58,25 @@ jobs:
     with:
       version: ${{ needs.select.outputs.version }}
 
-  gate:
-    needs: build
-    if: always()
+  report:
+    # Skipped builds (no label) leave the pending status from "start" untouched.
+    needs: [start, build]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
     steps:
-      - name: Require a successful full build
+      - name: Set final status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.build.result }}
         run: |
-          result="${{ needs.build.result }}"
-          if [ "$result" != success ]; then
-            echo "Full build result: $result. Add the 'full-build' label and wait for the build to pass." >&2
-            exit 1
+          if [ "$RESULT" = success ]; then
+            state=success; description="Full build passed on all platforms"
+          else
+            state=failure; description="Full build: $RESULT"
           fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" -f context=gate -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -57,7 +57,8 @@ set(src "${work}/src/${top}")
 if(NOT EXISTS "${src}/llvm/CMakeLists.txt")
   message(STATUS "Extracting")
   file(ARCHIVE_EXTRACT INPUT "${tarball}" DESTINATION "${work}/src"
-       PATTERNS "${top}/llvm/*" "${top}/clang/*" "${top}/cmake/*" "${top}/third-party/*")
+       PATTERNS "${top}/llvm/*" "${top}/clang/*" "${top}/cmake/*" "${top}/third-party/*"
+                "${top}/libc/*")  # LLVM 23+ configures against libc/ (llvm-libc-common-utilities)
 endif()
 
 set(flags
