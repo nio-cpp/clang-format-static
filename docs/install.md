@@ -21,10 +21,10 @@ Without root, use `~/.local/bin` (create it, it must be in `PATH`) and drop `sud
 
 ## macOS
 
-Set `r=2` for `v23.1.8-2`, and `p=macos-x86_64` on Intel. The quarantine attribute is cleared with `xattr`, and `/usr/local/bin` may not exist on Apple Silicon, hence `mkdir -p`.
+Set `r=2` for `v23.1.8-2`. `macos-universal` runs on Apple Silicon and Intel; `p=macos-arm64` or `p=macos-x86_64` gives a binary for one architecture, half the size (3.4 MB against 6.9 MB). The quarantine attribute is cleared with `xattr`, and `/usr/local/bin` may not exist on Apple Silicon, hence `mkdir -p`.
 
 ```bash
-v=23.1.8 r= p=macos-arm64
+v=23.1.8 r= p=macos-universal
 u=https://github.com/nio-cpp/clang-format-static/releases/download/v$v${r:+-$r}
 curl -fsSLO "$u/clang-format-$v-$p" -O "$u/SHA256SUMS"
 grep "clang-format-$v-$p\$" SHA256SUMS | shasum -a 256 -c -
