@@ -92,6 +92,8 @@ jobs:
             apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
             cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
           '
+          # the container ran as root: the next steps run as the runner user
+          sudo chown -R "$(id -u):$(id -g)" work
 
       - name: Build (macos, windows)
         if: "!startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'"
