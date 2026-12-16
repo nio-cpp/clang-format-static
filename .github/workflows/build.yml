@@ -23,9 +23,9 @@ permissions:
   contents: read
 
 env:
-  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64). Pulled from the
-  # ECR mirror of the official image (same digest): anonymous pulls from Docker Hub fail now and then.
-  ALPINE_IMAGE: public.ecr.aws/docker/library/alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64). It is pulled from the
+  # ECR mirror, then from Docker Hub (.github/scripts/pull-image.sh): anonymous pulls fail now and then.
+  ALPINE_DIGEST: sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   NINJA_VERSION: 1.11.1.4
   # The Windows compiler is installed from the Visual Studio Installer, not taken from the runner image:
   # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
@@ -70,7 +70,7 @@ jobs:
         run: |
           case "${{ matrix.platform }}" in
             linux-*)
-              fp="alpine@${ALPINE_IMAGE##*@} $(uname -m)" ;;
+              fp="alpine@$ALPINE_DIGEST $(uname -m)" ;;
             macos-*)
               fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
             windows-*)
@@ -112,7 +112,8 @@ jobs:
       - name: Build (linux)
         if: startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'
         run: |
-          docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
+          image=$(.github/scripts/pull-image.sh "$ALPINE_DIGEST")
+          docker run --rm -v "$PWD:/w" -w /w "$image" sh -ec '
             apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
             cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
           '
