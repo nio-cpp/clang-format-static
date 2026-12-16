@@ -2,6 +2,10 @@ name: build
 
 # Reusable workflow: builds clang-format of the given LLVM version for all platforms,
 # joins the two macOS binaries into a universal one and uploads the binaries as artifacts. Called from pr.yml and release.yml.
+#
+# A finished binary is kept in the Actions cache under a key made of the build script, the files of its
+# platform, the version line and the toolchain of the runner (cmake/cache-key.cmake). With the same key the
+# build of that platform is skipped. Releases do not reuse anything (reuse: false).
 on:
   workflow_call:
     inputs:
@@ -9,6 +13,11 @@ on:
         description: LLVM version listed in versions.txt, e.g. 21.1.8
         required: true
         type: string
+      reuse:
+        description: Take a binary built earlier from the same inputs instead of building it again
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -35,15 +44,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # Linux: built in a container with a pinned image, static (musl).
-      - name: Build (linux)
-        if: startsWith(matrix.platform, 'linux-')
-        run: |
-          docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
-            apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
-            cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
-          '
-
       # macOS and Windows: native runners, compilation cache through sccache.
       - name: Install sccache
         if: "!startsWith(matrix.platform, 'linux-')"
@@ -59,12 +59,63 @@ jobs:
         with:
           arch: x64
 
+      # What can change the binary besides our files: the compiler and the SDK on the runner.
+      - name: Toolchain and cache key
+        id: key
+        shell: bash
+        run: |
+          case "${{ matrix.platform }}" in
+            linux-*)
+              fp="$ALPINE_IMAGE $(uname -m)" ;;
+            macos-*)
+              fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
+            windows-*)
+              fp="msvc $VCToolsVersion; sdk $WindowsSDKVersion; $(cl 2>&1 | head -n 1 | tr -d '\r'); $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
+          esac
+          echo "Toolchain: $fp"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DFINGERPRINT="$fp" -P cmake/cache-key.cmake
+
+      - name: Look for an earlier build
+        id: reuse
+        if: inputs.reuse
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: work/dist
+
+      # Linux: built in a container with a pinned image, static (musl).
+      - name: Build (linux)
+        if: startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
+            apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
+            cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
+          '
+
       - name: Build (macos, windows)
-        if: "!startsWith(matrix.platform, 'linux-')"
+        if: "!startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'"
         env:
           SCCACHE: "1"
           SCCACHE_GHA_ENABLED: "true"
         run: cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR="${{ github.workspace }}/work" -P cmake/build.cmake
+
+      # Kept next to the binary (and in the cache with it): what the binary was built with.
+      - name: Record the toolchain
+        if: steps.reuse.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          {
+            echo "${{ matrix.platform }}: ${{ steps.key.outputs.fingerprint }}"
+            echo "  runner image: ${ImageVersion:-${{ matrix.runner }}}"
+          } > "work/dist/buildinfo-${{ matrix.platform }}.txt"
+
+      - name: Keep the binary for the same inputs
+        if: steps.reuse.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: work/dist
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -100,6 +151,7 @@ jobs:
           test "$(echo 'int  main( ){return  0;}' | "dist/$name" --style=LLVM)" = "int main() { return 0; }"
           hash=$(shasum -a 256 "dist/$name" | cut -d' ' -f1)
           echo "$hash  $name" > "dist/$name.sha256"
+          echo "macos-universal: lipo of macos-arm64 ($(shasum -a 256 "in/clang-format-$v-macos-arm64" | cut -c1-16)...) and macos-x86_64 ($(shasum -a 256 "in/clang-format-$v-macos-x86_64" | cut -c1-16)...)" > "dist/buildinfo-macos-universal.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

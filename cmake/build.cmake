@@ -2,7 +2,8 @@
 #
 #   cmake -DLLVM_VERSION=<version> -DPLATFORM=<platform> -DWORK_DIR=<dir> -P cmake/build.cmake
 #
-# Platforms: linux-x86_64, linux-aarch64, macos-arm64, macos-x86_64, windows-x86_64.
+# Platforms: linux-x86_64, linux-aarch64, macos-arm64, macos-x86_64, windows-x86_64
+# (the differences are in cmake/platforms/).
 # Result: <WORK_DIR>/dist/clang-format-<version>-<platform>[.exe] and a .sha256 file next to it.
 #
 # Environment:
@@ -18,6 +19,23 @@ endforeach()
 
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(work "${WORK_DIR}" ABSOLUTE)
+
+# Everything that differs between platforms lives in cmake/platforms/<platform>.cmake:
+#   platform_flags            extra configure flags
+#   platform_exe              ".exe" or empty
+#   platform_package(out)     strip / sign the copied binary
+#   platform_verify(out name) checks that only this platform needs
+if(PLATFORM MATCHES "^linux-")
+  set(platform_file linux)
+else()
+  set(platform_file "${PLATFORM}")
+endif()
+set(platform_cmake "${root}/cmake/platforms/${platform_file}.cmake")
+if(NOT EXISTS "${platform_cmake}" OR NOT PLATFORM MATCHES "^(linux-(x86_64|aarch64)|macos-(arm64|x86_64)|windows-x86_64)$")
+  message(FATAL_ERROR "unknown platform: ${PLATFORM}")
+endif()
+include("${platform_cmake}")
+set(exe "${platform_exe}")
 
 # Expected tarball hash from versions.txt.
 set(expected "")
@@ -82,27 +100,8 @@ set(flags
   # Without this LLVM embeds the git revision of the repository around the sources, i.e. of this one:
   # the binary would depend on the commit it was built from.
   -DLLVM_APPEND_VC_REV=OFF
-  -DBUILD_SHARED_LIBS=OFF)
-
-set(exe "")
-if(PLATFORM MATCHES "^linux-")
-  list(APPEND flags -DCMAKE_EXE_LINKER_FLAGS=-static)
-elseif(PLATFORM STREQUAL "macos-arm64")
-  list(APPEND flags -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
-elseif(PLATFORM STREQUAL "macos-x86_64")
-  list(APPEND flags -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15)
-elseif(PLATFORM STREQUAL "windows-x86_64")
-  set(exe ".exe")
-  list(APPEND flags
-    -DCMAKE_C_COMPILER=cl
-    -DCMAKE_CXX_COMPILER=cl
-    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-    -DLLVM_USE_CRT_RELEASE=MT
-    # /Brepro: the PE timestamp and the debug GUID come from the content, not from the clock
-    -DCMAKE_EXE_LINKER_FLAGS=/Brepro)
-else()
-  message(FATAL_ERROR "unknown platform: ${PLATFORM}")
-endif()
+  -DBUILD_SHARED_LIBS=OFF
+  ${platform_flags})
 
 if(DEFINED ENV{SCCACHE})
   list(APPEND flags -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache)
@@ -124,16 +123,7 @@ set(name "clang-format-${LLVM_VERSION}-${PLATFORM}${exe}")
 set(out "${dist}/${name}")
 file(MAKE_DIRECTORY "${dist}")
 file(COPY_FILE "${build}/bin/clang-format${exe}" "${out}" ONLY_IF_DIFFERENT)
-if(PLATFORM MATCHES "^linux-")
-  execute_process(COMMAND strip "${out}" COMMAND_ERROR_IS_FATAL ANY)
-elseif(PLATFORM MATCHES "^macos-")
-  execute_process(COMMAND strip -x "${out}" COMMAND_ERROR_IS_FATAL ANY)
-  # The arm64 linker signs its output, the x86_64 one leaves the binary unsigned.
-  execute_process(COMMAND codesign -v "${out}" RESULT_VARIABLE signed OUTPUT_QUIET ERROR_QUIET)
-  if(NOT signed EQUAL 0)
-    execute_process(COMMAND codesign --force -s - "${out}" COMMAND_ERROR_IS_FATAL ANY)
-  endif()
-endif()
+platform_package("${out}")
 
 # Smoke checks.
 execute_process(COMMAND "${out}" --version OUTPUT_VARIABLE version_output COMMAND_ERROR_IS_FATAL ANY)
@@ -151,29 +141,7 @@ if(NOT formatted STREQUAL "int main() { return 0; }\n")
   message(FATAL_ERROR "unexpected formatting result: '${formatted}'")
 endif()
 
-if(PLATFORM MATCHES "^linux-")
-  # ldd succeeds only for dynamically linked executables.
-  execute_process(COMMAND ldd "${out}" RESULT_VARIABLE ldd_result OUTPUT_QUIET ERROR_QUIET)
-  if(ldd_result EQUAL 0)
-    message(FATAL_ERROR "${name} is not static")
-  endif()
-elseif(PLATFORM MATCHES "^macos-")
-  execute_process(COMMAND otool -L "${out}" OUTPUT_VARIABLE libs COMMAND_ERROR_IS_FATAL ANY)
-  string(REGEX REPLACE "^[^\n]*\n" "" libs "${libs}")   # first line is the file name
-  string(REGEX REPLACE "\t(/usr/lib/|/System/)[^\n]*\n?" "" extra "${libs}")
-  string(STRIP "${extra}" extra)
-  if(NOT extra STREQUAL "")
-    message(FATAL_ERROR "unexpected dynamic dependencies:\n${extra}")
-  endif()
-  execute_process(COMMAND codesign -v "${out}" COMMAND_ERROR_IS_FATAL ANY)
-elseif(PLATFORM MATCHES "^windows-")
-  # The CRT must be linked statically: no Visual C++ Redistributable on the target machine.
-  execute_process(COMMAND dumpbin /dependents "${out}" OUTPUT_VARIABLE dependents COMMAND_ERROR_IS_FATAL ANY)
-  message(STATUS "Dependents:\n${dependents}")
-  if(dependents MATCHES "(vcruntime|msvcp|ucrtbase|api-ms-win-crt)")
-    message(FATAL_ERROR "${name} depends on a dynamic CRT")
-  endif()
-endif()
+platform_verify("${out}" "${name}")
 
 file(SHA256 "${out}" hash)
 file(WRITE "${out}.sha256" "${hash}  ${name}\n")

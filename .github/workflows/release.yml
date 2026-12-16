@@ -47,6 +47,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ inputs.version }}
+      reuse: false
 
   release:
     if: inputs.publish
@@ -72,7 +73,16 @@ jobs:
         run: |
           cd dist
           cat clang-format-*.sha256 > SHA256SUMS
+          {
+            echo "Static clang-format builds from llvm-project ${{ inputs.version }}. Checksums are in SHA256SUMS."
+            echo
+            echo "Toolchains the binaries were built with:"
+            echo
+            echo '```'
+            cat buildinfo-*.txt
+            echo '```'
+          } > notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "clang-format ${{ inputs.version }}${{ inputs.revision && format(' (build {0})', inputs.revision) || '' }}" \
-            --notes "Static clang-format builds from llvm-project ${{ inputs.version }}. Checksums are in SHA256SUMS." \
+            --notes-file notes.md \
             clang-format-* SHA256SUMS
