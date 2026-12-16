@@ -46,6 +46,6 @@ Releases are immutable: published files and tags are never replaced or deleted, 
 - third-party actions, by commit SHA;
 - runner labels (`ubuntu-24.04`, `macos-15`, `macos-15-intel`, `windows-2025`) and the ninja version.
 
-The macOS arm64 build (and the `lipo` step) runs on the runner named by the repository variable `MACOS_ARM64_RUNNER`, `macos-15` when it is not set. GitHub's hosted arm64 macOS runners are often unavailable, so the variable points at a self-hosted Mac (`tart-macos-arm64`, see [ci-runners](https://github.com/nio-cpp/ci-runners)). Its image has to give the same hash as the hosted one: compare `image.lock` with the `macos-15` image before relying on a release from it.
+The macOS arm64 build (and the `lipo` step) runs on the runner named by the repository variable `MACOS_ARM64_RUNNER`, `macos-15` when it is not set. GitHub's hosted arm64 macOS runners are often unavailable, so the variable points at a self-hosted Mac (`tart-macos-arm64`, see [ci-runners](https://github.com/nio-cpp/ci-runners)). `MACOS_X86_64_RUNNER` does the same for the x86_64 build: a self-hosted arm64 Mac builds it by cross-compiling (the tools run under Rosetta 2), so no Intel machine is needed. The image has to give the same hash as the hosted one: compare `image.lock` with the `macos-15` image before relying on a release from it.
 
 Update these deliberately and check with a build: a newer compiler in the image can break the build of older LLVM versions.
