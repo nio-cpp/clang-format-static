@@ -49,11 +49,14 @@ The release workflow never reuses: `reuse: false`. Every build leaves `buildinfo
 ## What is pinned in CI
 
 - the Linux build image (`alpine`), by digest;
+- the Windows compiler and SDK: MSVC `14.44.35207` (Visual Studio 2022 17.14) and Windows SDK `10.0.26100.0`;
 - third-party actions, by commit SHA;
 - runner labels (`ubuntu-24.04`, `macos-15`, `macos-15-intel`, `windows-2025`) and the ninja version.
 
+Not pinned: Xcode and the SDK of the macOS runner. They are part of the cache key and are listed in the release notes.
+
 The macOS arm64 build (and the `lipo` step) runs on the runner named by the repository variable `MACOS_ARM64_RUNNER`, `macos-15` when it is not set. GitHub's hosted arm64 macOS runners are often unavailable, so the variable points at a self-hosted Mac (`tart-macos-arm64`, see [ci-runners](https://github.com/nio-cpp/ci-runners)). `MACOS_X86_64_RUNNER` does the same for the x86_64 build: a self-hosted arm64 Mac builds it by cross-compiling (the tools run under Rosetta 2), so no Intel machine is needed. The image has to give the same hash as the hosted one: compare `image.lock` with the `macos-15` image before relying on a release from it.
 
-The Windows compiler is not pinned: the `windows-2025` image carries one MSVC toolset and moves to a newer one without notice (it did, between two builds of the same commit, and the hash changed). Until the toolset is installed from a pinned source, a Windows binary is reproducible only with the toolchain from its release notes.
+The `windows-2025` image changes its MSVC without notice (the hash of the same commit changed after such an update), so `build.yml` installs the pinned toolset, its ATL headers (LLVM's PDB support includes `atlbase.h`) and the SDK with the Visual Studio Installer (about 4 minutes, only when the platform is built) and gives the exact versions to `ilammy/msvc-dev-cmd`. The versions are `MSVC_TOOLSET`, `WINDOWS_SDK` and the component ids next to them in `build.yml`; changing them changes the cache key and the hash of the binary. The Linux image is pulled from the ECR mirror and, if that fails, from Docker Hub (`.github/scripts/pull-image.sh`): anonymous pulls are rate limited.
 
 Update these deliberately and check with a build: a newer compiler in the image can break the build of older LLVM versions.
