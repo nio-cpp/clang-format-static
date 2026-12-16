@@ -26,6 +26,13 @@ env:
   # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64).
   ALPINE_IMAGE: alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   NINJA_VERSION: 1.11.1.4
+  # The Windows compiler is installed from the Visual Studio Installer, not taken from the runner image:
+  # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
+  # Another build number of the toolset fails the build (msvc-dev-cmd is given the exact version).
+  MSVC_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64
+  MSVC_TOOLSET: 14.44.35207
+  WINDOWS_SDK_COMPONENT: Microsoft.VisualStudio.Component.Windows11SDK.26100
+  WINDOWS_SDK: 10.0.26100.0
 
 jobs:
   build:
@@ -53,13 +60,7 @@ jobs:
         if: "!startsWith(matrix.platform, 'linux-')"
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
-      - name: MSVC environment
-        if: startsWith(matrix.platform, 'windows-')
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
-        with:
-          arch: x64
-
-      # What can change the binary besides our files: the compiler and the SDK on the runner.
+      # What can change the binary besides our files: the compiler and the SDK (on Windows: the pinned ones).
       - name: Toolchain and cache key
         id: key
         shell: bash
@@ -70,7 +71,7 @@ jobs:
             macos-*)
               fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
             windows-*)
-              fp="msvc $VCToolsVersion; sdk $WindowsSDKVersion; $(cl 2>&1 | head -n 1 | tr -d '\r'); $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
+              fp="msvc $MSVC_TOOLSET; sdk $WINDOWS_SDK; $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
           esac
           echo "Toolchain: $fp"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
@@ -83,6 +84,26 @@ jobs:
         with:
           key: ${{ steps.key.outputs.key }}
           path: work/dist
+
+      # Windows: the pinned toolset and SDK are installed next to those of the image (about 4 minutes).
+      - name: Install MSVC and the Windows SDK
+        if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $p = Start-Process -FilePath "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
+            'modify', '--installPath', "`"$vs`"",
+            '--add', $env:MSVC_COMPONENT, '--add', $env:WINDOWS_SDK_COMPONENT,
+            '--quiet', '--norestart', '--nocache', '--noUpdateInstaller')
+          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed: $($p.ExitCode)" }
+
+      - name: MSVC environment
+        if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+          toolset: ${{ env.MSVC_TOOLSET }}
+          sdk: ${{ env.WINDOWS_SDK }}
 
       # Linux: built in a container with a pinned image, static (musl).
       - name: Build (linux)
@@ -110,6 +131,9 @@ jobs:
           {
             echo "${{ matrix.platform }}: ${{ steps.key.outputs.fingerprint }}"
             echo "  runner image: ${ImageVersion:-${{ matrix.runner }}}"
+            case "${{ matrix.platform }}" in
+              windows-*) echo "  compiler: $(cl 2>&1 | head -n 1 | tr -d '\r')" ;;
+            esac
           } > "work/dist/buildinfo-${{ matrix.platform }}.txt"
 
       - name: Keep the binary for the same inputs
