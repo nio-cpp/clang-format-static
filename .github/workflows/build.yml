@@ -23,8 +23,9 @@ permissions:
   contents: read
 
 env:
-  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64).
-  ALPINE_IMAGE: alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64). Pulled from the
+  # ECR mirror of the official image (same digest): anonymous pulls from Docker Hub fail now and then.
+  ALPINE_IMAGE: public.ecr.aws/docker/library/alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   NINJA_VERSION: 1.11.1.4
   # The Windows compiler is installed from the Visual Studio Installer, not taken from the runner image:
   # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
@@ -69,7 +70,7 @@ jobs:
         run: |
           case "${{ matrix.platform }}" in
             linux-*)
-              fp="$ALPINE_IMAGE $(uname -m)" ;;
+              fp="alpine@${ALPINE_IMAGE##*@} $(uname -m)" ;;
             macos-*)
               fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
             windows-*)
