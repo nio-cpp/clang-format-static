@@ -2,6 +2,8 @@ name: release
 
 # Manual run: builds the given version for all platforms.
 # With publish=true it also creates the release with binaries, SHA256SUMS and attestations.
+# A platform whose inputs are the same as in the merged pull request is not built again: promote.yml
+# put its binary into the cache of main (rebuild: true builds everything).
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +13,11 @@ on:
         type: string
       publish:
         description: Create the release
+        required: false
+        default: false
+        type: boolean
+      rebuild:
+        description: Build every platform again instead of taking the binaries kept from the merged pull request
         required: false
         default: false
         type: boolean
@@ -47,7 +54,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ inputs.version }}
-      reuse: false
+      reuse: ${{ !inputs.rebuild }}
 
   release:
     if: inputs.publish

@@ -66,19 +66,10 @@ jobs:
       # What can change the binary besides our files: the compiler and the SDK (on Windows: the pinned ones).
       - name: Toolchain and cache key
         id: key
-        shell: bash
-        run: |
-          case "${{ matrix.platform }}" in
-            linux-*)
-              fp="alpine@$ALPINE_DIGEST $(uname -m)" ;;
-            macos-*)
-              fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
-            windows-*)
-              fp="msvc $MSVC_TOOLSET; sdk $WINDOWS_SDK; $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
-          esac
-          echo "Toolchain: $fp"
-          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
-          cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DFINGERPRINT="$fp" -P cmake/cache-key.cmake
+        uses: ./.github/actions/toolchain-key
+        with:
+          platform: ${{ matrix.platform }}
+          version: ${{ inputs.version }}
 
       - name: Look for an earlier build
         id: reuse
@@ -135,6 +126,7 @@ jobs:
           {
             echo "${{ matrix.platform }}: ${{ steps.key.outputs.fingerprint }}"
             echo "  runner image: ${ImageVersion:-${{ matrix.runner }}}"
+            echo "  built in run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             case "${{ matrix.platform }}" in
               windows-*) echo "  compiler: $(cl 2>&1 | head -n 1 | tr -d '\r')" ;;
             esac
@@ -146,6 +138,11 @@ jobs:
         with:
           key: ${{ steps.key.outputs.key }}
           path: work/dist
+
+      # Lets promote.yml put this binary into the cache of main after the merge.
+      - name: Record the cache key
+        shell: bash
+        run: echo "${{ steps.key.outputs.key }}" > "work/dist/cachekey-${{ matrix.platform }}.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

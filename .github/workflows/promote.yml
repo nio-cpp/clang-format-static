@@ -1,0 +1,112 @@
+name: promote
+
+# After a pull request is merged, puts the binaries of its build into the cache of main:
+# the caches of a pull request are not visible to the release, those of main are.
+# The release then finds the binaries under the same keys and does not build them again.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of the merged pull request (default: the one in the title of the last commit)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+env:
+  ALPINE_DIGEST: sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  NINJA_VERSION: 1.11.1.4
+  MSVC_TOOLSET: 14.44.35207
+  WINDOWS_SDK: 10.0.26100.0
+
+jobs:
+  find:
+    runs-on: ubuntu-24.04
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+      items: ${{ steps.find.outputs.items }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          MACOS_ARM64_RUNNER: ${{ vars.MACOS_ARM64_RUNNER }}
+          MACOS_X86_64_RUNNER: ${{ vars.MACOS_X86_64_RUNNER }}
+        run: |
+          if [ -z "$PR" ]; then
+            title=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.message | split("\n")[0]')
+            PR=$(echo "$title" | sed -n 's/.*(#\([0-9]*\))$/\1/p')
+          fi
+          if [ -z "$PR" ]; then echo "Not a merged pull request, nothing to promote."; exit 0; fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pr.yml/runs?head_sha=$head&event=pull_request&status=success" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run_id" ]; then echo "No successful build of #$PR, nothing to promote."; exit 0; fi
+          echo "Promoting the build of #$PR: run $run_id"
+          # clang-format-<version>-<platform>, except the universal one (it is not built from a key)
+          items=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --paginate --jq '.artifacts[].name' \
+            | grep -E '^clang-format-[0-9.]+-(linux|macos|windows)-' | grep -v universal \
+            | python3 -c '
+          import sys, json, os, re
+          out = []
+          for name in (l.strip() for l in sys.stdin if l.strip()):
+              m = re.match(r"clang-format-([0-9.]+)-(.+)$", name)
+              version, platform = m.groups()
+              runner = {"linux-x86_64": "ubuntu-24.04", "linux-aarch64": "ubuntu-24.04-arm", "windows-x86_64": "windows-2025",
+                        "macos-arm64": os.environ.get("MACOS_ARM64_RUNNER") or "macos-15",
+                        "macos-x86_64": os.environ.get("MACOS_X86_64_RUNNER") or "macos-15-intel"}[platform]
+              out.append({"artifact": name, "version": version, "platform": platform, "runner": runner})
+          print(json.dumps(out))')
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "items=$items" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: find
+    if: needs.find.outputs.items != '' && needs.find.outputs.items != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.find.outputs.items) }}
+    name: ${{ matrix.item.version }} ${{ matrix.item.platform }}
+    runs-on: ${{ matrix.item.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The key the release will compute on main for this runner.
+      - id: key
+        uses: ./.github/actions/toolchain-key
+        with:
+          platform: ${{ matrix.item.platform }}
+          version: ${{ matrix.item.version }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ matrix.item.artifact }}
+          path: work/dist
+          run-id: ${{ needs.find.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # Only a binary built from the same inputs may go under this key.
+      - name: Check the key of the build
+        id: check
+        shell: bash
+        run: |
+          built=$(cat "work/dist/cachekey-${{ matrix.item.platform }}.txt" 2>/dev/null || true)
+          if [ "$built" = "${{ steps.key.outputs.key }}" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The pull request was built with ${built:-an unknown key}, main has ${{ steps.key.outputs.key }}: not promoted."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f "work/dist/cachekey-${{ matrix.item.platform }}.txt"
+
+      - name: Put the binary into the cache of main
+        if: steps.check.outputs.ok == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: work/dist

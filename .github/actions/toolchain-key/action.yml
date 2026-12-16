@@ -1,0 +1,30 @@
+name: Toolchain and cache key
+description: Reports the toolchain of this runner and the cache key of the binary (cmake/cache-key.cmake)
+inputs:
+  platform:
+    required: true
+  version:
+    required: true
+outputs:
+  key:
+    value: ${{ steps.run.outputs.key }}
+  fingerprint:
+    value: ${{ steps.run.outputs.fingerprint }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      # ALPINE_DIGEST, MSVC_TOOLSET, WINDOWS_SDK and NINJA_VERSION come from the env of the workflow.
+      run: |
+        case "${{ inputs.platform }}" in
+          linux-*)
+            fp="alpine@$ALPINE_DIGEST $(uname -m)" ;;
+          macos-*)
+            fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
+          windows-*)
+            fp="msvc $MSVC_TOOLSET; sdk $WINDOWS_SDK; $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
+        esac
+        echo "Toolchain: $fp"
+        echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+        cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ inputs.platform }}" -DFINGERPRINT="$fp" -P cmake/cache-key.cmake
