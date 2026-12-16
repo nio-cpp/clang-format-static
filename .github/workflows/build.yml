@@ -90,6 +90,8 @@ jobs:
           name="clang-format-$v-macos-universal"
           mkdir -p dist
           lipo -create "in/clang-format-$v-macos-arm64" "in/clang-format-$v-macos-x86_64" -output "dist/$name"
+          # artifacts lose the executable bit, and lipo copies the mode of its input
+          chmod 755 "dist/$name"
           # lipo drops the signature, arm64 requires at least an ad-hoc one
           codesign --force -s - "dist/$name"
           codesign -v "dist/$name"
