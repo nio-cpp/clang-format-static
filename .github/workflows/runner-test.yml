@@ -45,5 +45,11 @@ jobs:
         run: |
           python -m pip install ninja
           ninja --version
+      - name: Rosetta
+        run: |
+          set -x
+          arch -x86_64 /usr/bin/true && echo "rosetta works" || ls /Library/Apple/usr/libexec/oah 2>&1 | head
+          echo 'int main(){return 0;}' > /tmp/t.c
+          clang -arch x86_64 /tmp/t.c -o /tmp/t86 && file /tmp/t86 && /tmp/t86 && echo "x86_64 binary runs"
       - name: Network
         run: curl -fsSI https://github.com | head -1
