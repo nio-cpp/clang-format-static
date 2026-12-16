@@ -30,6 +30,8 @@ env:
   # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
   # Another build number of the toolset fails the build (msvc-dev-cmd is given the exact version).
   MSVC_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64
+  # ATL headers: LLVM builds its PDB support against the DIA SDK, which includes atlbase.h
+  MSVC_ATL_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL
   MSVC_TOOLSET: 14.44.35207
   WINDOWS_SDK_COMPONENT: Microsoft.VisualStudio.Component.Windows11SDK.26100
   WINDOWS_SDK: 10.0.26100.0
@@ -93,7 +95,7 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           $p = Start-Process -FilePath "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
             'modify', '--installPath', "`"$vs`"",
-            '--add', $env:MSVC_COMPONENT, '--add', $env:WINDOWS_SDK_COMPONENT,
+            '--add', $env:MSVC_COMPONENT, '--add', $env:MSVC_ATL_COMPONENT, '--add', $env:WINDOWS_SDK_COMPONENT,
             '--quiet', '--norestart', '--nocache', '--noUpdateInstaller')
           if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed: $($p.ExitCode)" }
 
