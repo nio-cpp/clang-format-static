@@ -44,7 +44,9 @@ Releases are immutable: published files and tags are never replaced or deleted, 
 
 A finished binary is kept in the Actions cache under a key from `cmake/cache-key.cmake`: the build script, the files of its platform (`cmake/platforms/`), the line of the version in `versions.txt`, and the toolchain the runner reports (Windows: MSVC and SDK, macOS: Xcode and SDK, Linux: the digest of the image). A later run with the same key skips the build of that platform and takes the binary from the cache. So a change to `cmake/platforms/macos-arm64.cmake` rebuilds macOS arm64 only, a new platform builds only itself, and a runner image with a new compiler rebuilds the platform on it. The caches of a pull request are visible to this pull request and to the base branch.
 
-The release workflow never reuses: `reuse: false`. Every build leaves `buildinfo-<platform>.txt` (toolchain, runner image); the release notes list them, so that a consumer who wants to reproduce a binary knows the compiler and the SDK.
+The caches of a pull request are not visible to the release (a release runs on `main`). After a merge `promote.yml` takes the artifacts of the last successful build of that pull request and, for every platform whose key on `main` equals the key the pull request was built with (`cachekey-<platform>.txt`), saves the binary into the cache of `main`. A release finds it there and builds only what is missing; `rebuild` builds everything. Reused binaries are attested by the release workflow although they were built in the run of the pull request; the notes give the run of each build.
+
+Every build leaves `buildinfo-<platform>.txt` (toolchain, runner image); the release notes list them, so that a consumer who wants to reproduce a binary knows the compiler and the SDK.
 
 ## What is pinned in CI
 
