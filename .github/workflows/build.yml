@@ -27,14 +27,14 @@ env:
   # ECR mirror, then from Docker Hub (.github/scripts/pull-image.sh): anonymous pulls fail now and then.
   ALPINE_DIGEST: sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   NINJA_VERSION: 1.11.1.4
-  # The Windows compiler is installed from the Visual Studio Installer, not taken from the runner image:
-  # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
-  # Another build number of the toolset fails the build (msvc-dev-cmd is given the exact version).
-  MSVC_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64
-  # ATL headers: LLVM builds its PDB support against the DIA SDK, which includes atlbase.h
-  MSVC_ATL_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL
+  # The Windows compiler comes from a fixed-version bootstrapper of Visual Studio Build Tools (Microsoft publishes
+  # one per release: learn.microsoft.com/visualstudio/releases/2022/release-history), not from the runner image,
+  # which moves to a newer MSVC without notice. 17.14 is supported until 2032. The release installs exactly this
+  # compiler; the toolset folder name (14.44.35207) stays the same for all of 17.14, the version of cl does not.
+  VS_VERSION: 17.14.47
+  VS_BOOTSTRAPPER_URL: https://download.visualstudio.microsoft.com/download/pr/818333a1-5ddd-4c7f-90ab-8c5c9d9fe944/de480153078779146cadda957cf99c535a54faf6ec23bd7bd8b419de8c55b929/vs_BuildTools.exe
+  VS_BOOTSTRAPPER_SHA256: de480153078779146cadda957cf99c535a54faf6ec23bd7bd8b419de8c55b929
   MSVC_TOOLSET: 14.44.35207
-  WINDOWS_SDK_COMPONENT: Microsoft.VisualStudio.Component.Windows11SDK.26100
   WINDOWS_SDK: 10.0.26100.0
 
 jobs:
@@ -79,23 +79,27 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           path: work/dist
 
-      # Windows: the pinned toolset and SDK are installed next to those of the image (about 4 minutes).
-      - name: Install MSVC and the Windows SDK
+      # Windows: the pinned Build Tools (compiler, ATL headers: LLVM's PDB support includes atlbase.h, SDK), about a minute.
+      # They go to the standard path of 2022 Build Tools, where msvc-dev-cmd looks for them.
+      - name: Install Visual Studio Build Tools
         if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          $p = Start-Process -FilePath "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
-            'modify', '--installPath', "`"$vs`"",
-            '--add', $env:MSVC_COMPONENT, '--add', $env:MSVC_ATL_COMPONENT, '--add', $env:WINDOWS_SDK_COMPONENT,
-            '--quiet', '--norestart', '--nocache', '--noUpdateInstaller')
-          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed: $($p.ExitCode)" }
+          curl.exe -fsSLo vs_BuildTools.exe $env:VS_BOOTSTRAPPER_URL
+          if ((Get-FileHash vs_BuildTools.exe -Algorithm SHA256).Hash.ToLower() -ne $env:VS_BOOTSTRAPPER_SHA256) { throw 'vs_BuildTools.exe does not match the pinned SHA256' }
+          $p = Start-Process -FilePath .\vs_BuildTools.exe -Wait -PassThru -ArgumentList @(
+            '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '--add', 'Microsoft.VisualStudio.Component.VC.ATL',
+            '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100',
+            '--quiet', '--wait', '--norestart', '--nocache')
+          if ($p.ExitCode -notin 0, 3010) { throw "Build Tools installer failed: $($p.ExitCode)" }
 
       - name: MSVC environment
         if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
+          vsversion: 2022
           toolset: ${{ env.MSVC_TOOLSET }}
           sdk: ${{ env.WINDOWS_SDK }}
 
