@@ -1,7 +1,7 @@
 name: build
 
-# Reusable workflow: builds clang-format of the given LLVM version for all platforms
-# and uploads the binaries as artifacts. Called from pr.yml and release.yml.
+# Reusable workflow: builds clang-format of the given LLVM version for all platforms,
+# joins the two macOS binaries into a universal one and uploads the binaries as artifacts. Called from pr.yml and release.yml.
 on:
   workflow_call:
     inputs:
@@ -29,7 +29,8 @@ jobs:
         include:
           - { platform: linux-x86_64,   runner: ubuntu-24.04 }
           - { platform: linux-aarch64,  runner: ubuntu-24.04-arm }
-          - { platform: macos-arm64,    runner: macos-15 }
+          - { platform: macos-arm64,    runner: "${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}" }
+          - { platform: macos-x86_64,   runner: "${{ vars.MACOS_X86_64_RUNNER || 'macos-15-intel' }}" }
           - { platform: windows-x86_64, runner: windows-2025 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -69,4 +70,39 @@ jobs:
         with:
           name: clang-format-${{ inputs.version }}-${{ matrix.platform }}
           path: work/dist/*
+          if-no-files-found: error
+
+  # Universal macOS binary: the two native builds joined with lipo (needs macOS for codesign).
+  universal:
+    name: ${{ inputs.version }} macos-universal
+    needs: build
+    runs-on: ${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: clang-format-${{ inputs.version }}-macos-*
+          path: in
+          merge-multiple: true
+
+      - name: Create universal binary
+        run: |
+          v="${{ inputs.version }}"
+          name="clang-format-$v-macos-universal"
+          mkdir -p dist
+          lipo -create "in/clang-format-$v-macos-arm64" "in/clang-format-$v-macos-x86_64" -output "dist/$name"
+          # artifacts lose the executable bit, and lipo copies the mode of its input
+          chmod 755 "dist/$name"
+          # lipo drops the signature, arm64 requires at least an ad-hoc one
+          codesign --force -s - "dist/$name"
+          codesign -v "dist/$name"
+          test "$(lipo -archs "dist/$name" | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 "
+          "dist/$name" --version
+          test "$(echo 'int  main( ){return  0;}' | "dist/$name" --style=LLVM)" = "int main() { return 0; }"
+          hash=$(shasum -a 256 "dist/$name" | cut -d' ' -f1)
+          echo "$hash  $name" > "dist/$name.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clang-format-${{ inputs.version }}-macos-universal
+          path: dist/*
           if-no-files-found: error

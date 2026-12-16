@@ -21,7 +21,7 @@ Without root, use `~/.local/bin` (create it, it must be in `PATH`) and drop `sud
 
 ## macOS
 
-Set `r=2` for `v23.1.8-2`. The quarantine attribute is cleared with `xattr`, and `/usr/local/bin` may not exist on Apple Silicon, hence `mkdir -p`.
+Set `r=2` for `v23.1.8-2`, and `p=macos-x86_64` on Intel. The quarantine attribute is cleared with `xattr`, and `/usr/local/bin` may not exist on Apple Silicon, hence `mkdir -p`.
 
 ```bash
 v=23.1.8 r= p=macos-arm64
