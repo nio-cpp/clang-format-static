@@ -41,11 +41,11 @@ jobs:
           xcodebuild -version
           xcrun --show-sdk-version
           cmake --version | head -1
-          python3 --version
+          python --version
           git --version
       - name: pip like build.yml
         run: |
-          python3 -m pip install ninja
+          python -m pip install ninja
           ninja --version
       - name: Network
         run: curl -fsSI https://github.com | head -1
