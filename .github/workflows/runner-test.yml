@@ -1,0 +1,34 @@
+name: runner-test
+
+on:
+  push:
+    branches: [ci-runner-test]
+  workflow_dispatch:
+
+jobs:
+  tart:
+    runs-on: tart-macos-arm64
+    timeout-minutes: 15
+    steps:
+      - name: Host
+        run: |
+          set -x
+          whoami
+          uname -m
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+      - name: Toolchain
+        run: |
+          set -x
+          xcodebuild -version
+          xcrun --show-sdk-version
+          cmake --version | head -1
+          python --version
+          git --version
+      - name: pip like build.yml
+        run: |
+          python -m pip install ninja
+          ninja --version
+      - name: Network
+        run: curl -fsSI https://github.com | head -1
