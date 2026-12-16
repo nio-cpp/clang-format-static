@@ -29,7 +29,7 @@ jobs:
         include:
           - { platform: linux-x86_64,   runner: ubuntu-24.04 }
           - { platform: linux-aarch64,  runner: ubuntu-24.04-arm }
-          - { platform: macos-arm64,    runner: macos-15 }
+          - { platform: macos-arm64,    runner: "${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}" }
           - { platform: macos-x86_64,   runner: macos-15-intel }
           - { platform: windows-x86_64, runner: windows-2025 }
     steps:
@@ -76,7 +76,7 @@ jobs:
   universal:
     name: ${{ inputs.version }} macos-universal
     needs: build
-    runs-on: macos-15
+    runs-on: ${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
