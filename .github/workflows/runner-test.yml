@@ -25,6 +25,16 @@ jobs:
           ls -la /usr/local/bin /opt/homebrew/bin 2>&1 | head -40
           ls -la ~/actions-runner | head -30
           cat ~/actions-runner/.env ~/actions-runner/.path 2>&1 || true
+      - name: Image
+        run: |
+          cd ~/actions-runner
+          cat .setup_info; echo
+          ./bin/Runner.Listener --version
+          shasum -a 256 runner.tar.gz
+          tar tzf runner.tar.gz | head -3
+          ls -la /usr/local/bin | grep -i -E 'python|pip' || echo "no python in /usr/local/bin"
+          ls -la /opt/homebrew/opt/python/libexec/bin 2>&1 | head
+          cat env.sh
       - name: Toolchain
         run: |
           set -x
