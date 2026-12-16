@@ -2,6 +2,10 @@ name: build
 
 # Reusable workflow: builds clang-format of the given LLVM version for all platforms,
 # joins the two macOS binaries into a universal one and uploads the binaries as artifacts. Called from pr.yml and release.yml.
+#
+# A finished binary is kept in the Actions cache under a key made of the build script, the files of its
+# platform, the version line and the toolchain of the runner (cmake/cache-key.cmake). With the same key the
+# build of that platform is skipped. Releases do not reuse anything (reuse: false).
 on:
   workflow_call:
     inputs:
@@ -9,14 +13,29 @@ on:
         description: LLVM version listed in versions.txt, e.g. 21.1.8
         required: true
         type: string
+      reuse:
+        description: Take a binary built earlier from the same inputs instead of building it again
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 env:
-  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64).
-  ALPINE_IMAGE: alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  # The Linux build image is pinned by digest (alpine 3.22, index for x86_64 and aarch64). It is pulled from the
+  # ECR mirror, then from Docker Hub (.github/scripts/pull-image.sh): anonymous pulls fail now and then.
+  ALPINE_DIGEST: sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   NINJA_VERSION: 1.11.1.4
+  # The Windows compiler is installed from the Visual Studio Installer, not taken from the runner image:
+  # the image moves to a newer MSVC without notice. 14.44 is Visual Studio 2022 17.14, supported until 2032.
+  # Another build number of the toolset fails the build (msvc-dev-cmd is given the exact version).
+  MSVC_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64
+  # ATL headers: LLVM builds its PDB support against the DIA SDK, which includes atlbase.h
+  MSVC_ATL_COMPONENT: Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL
+  MSVC_TOOLSET: 14.44.35207
+  WINDOWS_SDK_COMPONENT: Microsoft.VisualStudio.Component.Windows11SDK.26100
+  WINDOWS_SDK: 10.0.26100.0
 
 jobs:
   build:
@@ -35,15 +54,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # Linux: built in a container with a pinned image, static (musl).
-      - name: Build (linux)
-        if: startsWith(matrix.platform, 'linux-')
-        run: |
-          docker run --rm -v "$PWD:/w" -w /w "$ALPINE_IMAGE" sh -ec '
-            apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
-            cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
-          '
-
       # macOS and Windows: native runners, compilation cache through sccache.
       - name: Install sccache
         if: "!startsWith(matrix.platform, 'linux-')"
@@ -53,18 +63,89 @@ jobs:
         if: "!startsWith(matrix.platform, 'linux-')"
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
+      # What can change the binary besides our files: the compiler and the SDK (on Windows: the pinned ones).
+      - name: Toolchain and cache key
+        id: key
+        shell: bash
+        run: |
+          case "${{ matrix.platform }}" in
+            linux-*)
+              fp="alpine@$ALPINE_DIGEST $(uname -m)" ;;
+            macos-*)
+              fp="macOS $(sw_vers -productVersion) $(sw_vers -buildVersion); $(xcodebuild -version | tr '\n' ' '); sdk $(xcrun --show-sdk-version); $(cmake --version | head -n 1); ninja $NINJA_VERSION; $(uname -m)" ;;
+            windows-*)
+              fp="msvc $MSVC_TOOLSET; sdk $WINDOWS_SDK; $(cmake --version | head -n 1); ninja $NINJA_VERSION" ;;
+          esac
+          echo "Toolchain: $fp"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DFINGERPRINT="$fp" -P cmake/cache-key.cmake
+
+      - name: Look for an earlier build
+        id: reuse
+        if: inputs.reuse
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: work/dist
+
+      # Windows: the pinned toolset and SDK are installed next to those of the image (about 4 minutes).
+      - name: Install MSVC and the Windows SDK
+        if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $p = Start-Process -FilePath "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
+            'modify', '--installPath', "`"$vs`"",
+            '--add', $env:MSVC_COMPONENT, '--add', $env:MSVC_ATL_COMPONENT, '--add', $env:WINDOWS_SDK_COMPONENT,
+            '--quiet', '--norestart', '--nocache', '--noUpdateInstaller')
+          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed: $($p.ExitCode)" }
+
       - name: MSVC environment
-        if: startsWith(matrix.platform, 'windows-')
+        if: startsWith(matrix.platform, 'windows-') && steps.reuse.outputs.cache-hit != 'true'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
+          toolset: ${{ env.MSVC_TOOLSET }}
+          sdk: ${{ env.WINDOWS_SDK }}
+
+      # Linux: built in a container with a pinned image, static (musl).
+      - name: Build (linux)
+        if: startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'
+        run: |
+          image=$(.github/scripts/pull-image.sh "$ALPINE_DIGEST")
+          docker run --rm -v "$PWD:/w" -w /w "$image" sh -ec '
+            apk add --no-cache build-base cmake ninja python3 curl tar xz linux-headers musl-utils
+            cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR=/w/work -P cmake/build.cmake
+          '
+          # the container ran as root: the next steps run as the runner user
+          sudo chown -R "$(id -u):$(id -g)" work
 
       - name: Build (macos, windows)
-        if: "!startsWith(matrix.platform, 'linux-')"
+        if: "!startsWith(matrix.platform, 'linux-') && steps.reuse.outputs.cache-hit != 'true'"
         env:
           SCCACHE: "1"
           SCCACHE_GHA_ENABLED: "true"
         run: cmake -DLLVM_VERSION="${{ inputs.version }}" -DPLATFORM="${{ matrix.platform }}" -DWORK_DIR="${{ github.workspace }}/work" -P cmake/build.cmake
+
+      # Kept next to the binary (and in the cache with it): what the binary was built with.
+      - name: Record the toolchain
+        if: steps.reuse.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          {
+            echo "${{ matrix.platform }}: ${{ steps.key.outputs.fingerprint }}"
+            echo "  runner image: ${ImageVersion:-${{ matrix.runner }}}"
+            case "${{ matrix.platform }}" in
+              windows-*) echo "  compiler: $(cl 2>&1 | head -n 1 | tr -d '\r')" ;;
+            esac
+          } > "work/dist/buildinfo-${{ matrix.platform }}.txt"
+
+      - name: Keep the binary for the same inputs
+        if: steps.reuse.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: work/dist
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -100,6 +181,7 @@ jobs:
           test "$(echo 'int  main( ){return  0;}' | "dist/$name" --style=LLVM)" = "int main() { return 0; }"
           hash=$(shasum -a 256 "dist/$name" | cut -d' ' -f1)
           echo "$hash  $name" > "dist/$name.sha256"
+          echo "macos-universal: lipo of macos-arm64 ($(shasum -a 256 "in/clang-format-$v-macos-arm64" | cut -c1-16)...) and macos-x86_64 ($(shasum -a 256 "in/clang-format-$v-macos-x86_64" | cut -c1-16)...)" > "dist/buildinfo-macos-universal.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
