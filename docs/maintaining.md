@@ -21,7 +21,7 @@ Only the major version is pinned: patch releases of LLVM hardly change formattin
 
 ## Pull requests
 
-The full build on all four platforms runs only for pull requests with a label:
+The full build on all five platforms runs only for pull requests with a label:
 
 - `full-build`: versions added or changed in `versions.txt` (the newest one if the file is not touched);
 - `all-versions`: every version from `versions.txt`. Use it when the build script or CI changes.
@@ -36,7 +36,7 @@ A pull request that changes only documentation (`docs/**` and `*.md`) gets `succ
 
 ## Release
 
-The `release` workflow (manual run) builds the given version on all platforms; with `publish` it also creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
+The `release` workflow (manual run) builds the given version on all platforms (the `macos-universal` binary is the two macOS ones joined with `lipo`); with `publish` it also creates the release `v<version>` with the binaries, `SHA256SUMS` and attestations.
 
 Releases are immutable: published files and tags are never replaced or deleted, because consumers pin the SHA256 of the binary. If a build has to be redone (for example after a fix in the build script), run the workflow again with the `revision` input (`2`, `3`, ...): it publishes `v<version>-<revision>` with a new hash, and consumers move to it with an ordinary change of their pin. The workflow fails if the tag already exists.
 
@@ -44,6 +44,8 @@ Releases are immutable: published files and tags are never replaced or deleted, 
 
 - the Linux build image (`alpine`), by digest;
 - third-party actions, by commit SHA;
-- runner labels (`ubuntu-24.04`, `macos-15`, `windows-2025`) and the ninja version.
+- runner labels (`ubuntu-24.04`, `macos-15`, `macos-15-intel`, `windows-2025`) and the ninja version.
+
+The macOS arm64 build (and the `lipo` step) runs on the runner named by the repository variable `MACOS_ARM64_RUNNER`, `macos-15` when it is not set. GitHub's hosted arm64 macOS runners are often unavailable, so the variable points at a self-hosted Mac (`tart-macos-arm64`, see [ci-runners](https://github.com/nio-cpp/ci-runners)). `MACOS_X86_64_RUNNER` does the same for the x86_64 build: a self-hosted arm64 Mac builds it by cross-compiling (the tools run under Rosetta 2), so no Intel machine is needed. The image has to give the same hash as the hosted one: compare `image.lock` with the `macos-15` image before relying on a release from it.
 
 Update these deliberately and check with a build: a newer compiler in the image can break the build of older LLVM versions.
